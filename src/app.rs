@@ -137,6 +137,13 @@ pub fn sort_todo_lists(lists: &mut [TodoList]) {
     lists.sort_by(|a, b| {
         b.pinned
             .cmp(&a.pinned)
+            .then_with(|| match (a.pinned, b.pinned) {
+                (true, true) => a
+                    .pinned_position
+                    .unwrap_or(u64::MAX)
+                    .cmp(&b.pinned_position.unwrap_or(u64::MAX)),
+                _ => std::cmp::Ordering::Equal,
+            })
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
             .then_with(|| a.title.cmp(&b.title))
             .then_with(|| a.id.cmp(&b.id))
@@ -440,6 +447,10 @@ impl App {
         if let Err(e) = self.client.reorder_pinned(&ids) {
             self.set_status(format!("Reorder error: {}", e), true);
         } else {
+            for (pos, tl) in self.todo_lists.iter_mut().enumerate() {
+                tl.pinned_position = Some(pos as u64);
+            }
+            self.load_pinned_todo_lists();
             self.set_status("Reordered pinned list", false);
         }
     }
@@ -1397,6 +1408,25 @@ mod tests {
         assert!(!lists[2].pinned);
         assert!(!lists[3].pinned);
         assert!(!lists[4].pinned);
+    }
+
+    #[test]
+    fn test_sort_todo_lists_pinned_position_order() {
+        let mut a = make_test_todo(1, "Alpha", true);
+        a.pinned_position = Some(2);
+        let mut b = make_test_todo(2, "Beta", true);
+        b.pinned_position = Some(0);
+        let mut c = make_test_todo(3, "Gamma", true);
+        c.pinned_position = Some(1);
+        let mut d = make_test_todo(4, "Delta", true);
+        d.pinned_position = None;
+        let e = make_test_todo(5, "Aardvark", false);
+
+        let mut lists = vec![e, d, a, c, b];
+        sort_todo_lists(&mut lists);
+
+        let titles: Vec<&str> = lists.iter().map(|l| l.title.as_str()).collect();
+        assert_eq!(titles, vec!["Beta", "Gamma", "Alpha", "Delta", "Aardvark"]);
     }
 
     #[test]
